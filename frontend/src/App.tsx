@@ -6,7 +6,7 @@ import {
 import { Toaster, toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Employee, Project, MatchScore, TeamAssignment, Assignment, OpenSeat } from './lib/types';
-import { loadEmployees, loadProjects, loadHistorical, loadMFAffinity, loadMFMetrics } from './lib/dataLoader';
+import { loadEmployees, loadProjects, loadHistorical, loadMFAffinity, loadMFMetrics, loadHeldOut } from './lib/dataLoader';
 import type { MFMetrics } from './lib/dataLoader';
 import { computeMatchScore } from './lib/scorer';
 import type { MFAffinity } from './lib/scorer';
@@ -22,7 +22,8 @@ import { ProjectsTab } from './ProjectsTab';
 import { PeopleTab } from './PeopleTab';
 import { ReviewDrawer } from './ReviewDrawer';
 import type { ReviewRow } from './ReviewDrawer';
-import { G, CARD, avatarColor, levelTone, StatCard } from './lib/uikit';
+import { StatCard } from './lib/uikit';
+import { G, CARD, avatarColor, levelTone } from './lib/theme';
 
 interface PipelineProject extends Project {
   isUserAdded?: boolean;
@@ -298,8 +299,8 @@ function App() {
   useEffect(() => {
     async function loadData() {
       try {
-        const [emps, projs, hist, mf, mfMx] = await Promise.all([
-          loadEmployees(), loadProjects(), loadHistorical(), loadMFAffinity(), loadMFMetrics(),
+        const [emps, projs, hist, mf, mfMx, heldOut] = await Promise.all([
+          loadEmployees(), loadProjects(), loadHistorical(), loadMFAffinity(), loadMFMetrics(), loadHeldOut(),
         ]);
         setEmployees(emps);
         setAllProjects(projs);
@@ -309,7 +310,8 @@ function App() {
         setPipeline(projs.filter(p => p.status === 'pipeline').slice(0, 6).map(p => ({ ...p, isUserAdded: false })));
 
         // Honest evaluation against stored ground truth (runs once on load).
-        try { setModelEval(evaluateModel(emps, projs, hist, mf)); } catch { /* eval is best-effort */ }
+        const evaluation = evaluateModel(emps, projs, hist, heldOut);
+        if (evaluation.n) setModelEval(evaluation);
 
         toast.success(`Loaded ${emps.length} employees · ${projs.length} projects`);
       } catch (err) {
@@ -448,7 +450,7 @@ function App() {
       });
 
       const { assignments: allAssignments, totalScore, upperBound, debug, assignmentSources } =
-        optimizeAssignments(projectsToStaff, availablePool, allScores, historical, seatAnchors);
+        optimizeAssignments(projectsToStaff, availablePool, allScores, seatAnchors);
 
       const assignments = allAssignments.filter(a => !seatIds.has(a.project_id));
       const seatAssignments = allAssignments.filter(a => seatIds.has(a.project_id));
@@ -464,7 +466,7 @@ function App() {
         `achieved ${totalScore} / ceiling ${upperBound} = ${eff}% | ${debug.elapsedMs}ms`,
       );
 
-      const v = validateAssignments(allAssignments, employees, projectsToStaff, allScores);
+      const v = validateAssignments(allAssignments, availablePool, projectsToStaff);
       setViolations(v);
       if (v.length > 0) toast.warning(`${v.length} constraint note${v.length > 1 ? 's' : ''} — see the validation panel`);
       else toast.success(`Portfolio optimized · score ${totalScore}`);
@@ -737,11 +739,11 @@ function App() {
                 r = {modelEval.correlation.toFixed(2)}
               </div>
               <div className="mt-0.5 text-xs text-[#5f6368]">
-                in-sample fit — recovers the signal it was built on · n={modelEval.n.toLocaleString()} training pairs
+                score vs. true effectiveness, on {modelEval.n.toLocaleString()} assignments the model was not trained on
               </div>
               {mfMetrics && (
                 <div className="mt-2 border-t border-[#d2e3fc] pt-2 text-[11px] text-[#5f6368]">
-                  Generalization (held-out): MF test RMSE{' '}
+                  MF test RMSE{' '}
                   <span className="font-medium text-[#1967d2]">{mfMetrics.rmse_mf}</span>
                   {' '}vs. domain-mean {mfMetrics.rmse_domain_mean}
                   <span className="text-[#1e8e3e]"> · +{mfMetrics.mf_lift_over_domain_mean_pct}%</span>
@@ -752,7 +754,7 @@ function App() {
               icon={<TrendingUp className="h-4 w-4" />}
               label="Top-decile precision"
               value={`${Math.round(modelEval.topDecilePrecision * 100)}%`}
-              sub="in-sample: top-10% picks that were genuinely top-tier"
+              sub="top-10% picks that were genuinely top-tier"
               accent="text-[#1e8e3e]"
             />
             <StatCard

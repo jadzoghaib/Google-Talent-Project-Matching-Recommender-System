@@ -6,9 +6,8 @@ import type { Project, OpenSeat } from './lib/types';
 import { PROJECT_DOMAINS, PROJECT_ROLES, LEVELS, SKILLS_CATALOG } from './lib/catalog';
 import { computeProjectAnalytics } from './lib/analytics';
 import { AnimatePresence } from 'framer-motion';
-import {
-  G, CARD, StatCard, DistBar, DrawerShell, domainColor,
-} from './lib/uikit';
+import { StatCard, DistBar, DrawerShell } from './lib/uikit';
+import { G, CARD, domainColor } from './lib/theme';
 
 const STATUS_META: Record<string, { label: string; cls: string; dot: string }> = {
   pipeline:  { label: 'Pipeline',  cls: 'bg-[#e8f0fe] text-[#1967d2]', dot: '#4285F4' },

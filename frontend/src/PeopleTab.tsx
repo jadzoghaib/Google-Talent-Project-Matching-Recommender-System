@@ -6,9 +6,8 @@ import type { Employee, Assignment } from './lib/types';
 import { EMPLOYEE_DOMAINS, LEVELS, EMPLOYEE_ROLES } from './lib/catalog';
 import { computePeopleAnalytics } from './lib/analytics';
 import { AnimatePresence } from 'framer-motion';
-import {
-  G, CARD, StatCard, DistBar, DrawerShell, Avatar, levelTone, domainColor,
-} from './lib/uikit';
+import { StatCard, DistBar, DrawerShell, Avatar } from './lib/uikit';
+import { G, CARD, levelTone, domainColor } from './lib/theme';
 
 const DISPLAY_CAP = 60;
 const LEVEL_ORDER = ['L3', 'L4', 'L5', 'L6', 'L7', 'L8'];

@@ -1,5 +1,6 @@
 """One-shot builder: assembles impact_analysis.ipynb and executes it."""
 import nbformat as nbf
+from nbclient import NotebookClient
 from nbformat.v4 import new_notebook, new_markdown_cell, new_code_cell
 
 cells = []
@@ -191,15 +192,16 @@ print(f"   (recommender rewards high OCEAN; the generator's truth rewards modera
 md(r'''## 7. Conclusions — what to claim, honestly
 
 - **The impact is the optimizer.** Going from greedy (one project at a time) to the portfolio-global, cohesion-aware optimizer is a **robust, significant** lift in effectiveness *and* coverage, on every seed — independent of which score feeds it. That is the defensible headline.
-- **The MF model is validated on its own terms.** Held-out test RMSE **0.60 < 0.62 domain-mean (+3.4%)**, and it recovers the real latent affinity (corr ≈ 0.34 on the rows it has). It does what a collaborative-filtering model should.
-- **The blended score doesn't *further* raise oracle effectiveness here**, for honest reasons (§6): skill alone already correlates 0.87 with truth; MF's signal is real but weak and 32% of the pool is cold-start; and the recommender's personality model (high-OCEAN-is-better, the I/O-psychology standard) simply disagrees with this synthetic ground truth (moderation-is-better), so it adds variance, not signal. We did **not** tune the recommender to the oracle — that would be leakage.
+- **The MF model is validated on its own terms.** Held-out test RMSE **0.49, against 0.66 for the domain mean and 0.53 for the engineer's own mean in the domain**, and it recovers the real latent affinity (corr ≈ 0.42 on the rows it has). It does what a collaborative-filtering model should.
+- **The blended score doesn't *further* raise oracle effectiveness here**, for honest reasons (§6): skill alone already correlates 0.87 with truth; MF's signal is real but noisy and 32% of the pool is cold-start; and the recommender's personality model (high-OCEAN-is-better, the I/O-psychology standard) simply disagrees with this synthetic ground truth (moderation-is-better), so it adds variance, not signal. We did **not** tune the recommender to the oracle — that would be leakage.
 - **Coverage vs quality are reported separately** (§3) so the headline blends nothing silently.
 - **A limitation to state aloud:** the oracle scores each *person* independently, so it cannot see the value of cohesion-aware team-building — any team-chemistry benefit of the optimizer is *invisible* to this metric, i.e. the optimizer's true value is, if anything, understated.
-- **In-sample vs held-out:** the app's `r = 0.84` card is an *in-sample* fit (it recovers the signal the score was built on); the honest generalization number is the held-out MF RMSE above. Both are now labelled that way in the app.''')
+- **Held-out only:** the app's `r = 0.86` card scores every past assignment with a model that was not trained on it, like the RMSE above. The same card without the learned signal would show 0.82.''')
 
 nb = new_notebook(cells=cells, metadata={
     'kernelspec': {'name': 'python3', 'display_name': 'Python 3', 'language': 'python'},
     'language_info': {'name': 'python'},
 })
+NotebookClient(nb, timeout=900).execute()
 nbf.write(nb, 'impact_analysis.ipynb')
 print('wrote impact_analysis.ipynb with', len(cells), 'cells')

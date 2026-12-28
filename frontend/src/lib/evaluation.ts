@@ -1,6 +1,5 @@
 import type { Employee, Project, Assignment, TeamAssignment } from './types';
 import { computeMatchScore } from './scorer';
-import type { MFAffinity } from './scorer';
 
 function pearson(xs: number[], ys: number[]): number {
   const n = xs.length;
@@ -25,25 +24,24 @@ export interface ModelEvaluation {
   topDecilePrecision: number; // fraction of the model's top-10% picks that were genuinely top-tier
 }
 
+/** Key of a past assignment in the held-out predictions. */
+export const pairKey = (employeeId: string, projectId: string) => `${employeeId}|${projectId}`;
+
 /**
- * Honest evaluation against stored ground truth: for every historical assignment
- * that carries a true_effectiveness value, re-score the (employee, project) pair
- * with the live recommender and measure how well predicted scores track reality.
- *
- * This is the evaluation the original prototype could not do, because the
- * generator computed true_effectiveness but never stored it.
+ * Honest evaluation against stored ground truth: re-score every historical
+ * (employee, project) pair with the live recommender and measure how well the scores
+ * track true_effectiveness. The collaborative signal of each pair comes from a model
+ * that was NOT trained on that assignment (mf_heldout.csv), so the result says how good
+ * the recommender is for assignments that are new to it.
  */
 export function evaluateModel(
   employees: Employee[],
   projects: Project[],
   historical: Assignment[],
-  mfAffinity?: MFAffinity
+  heldOut: Record<string, number>,
 ): ModelEvaluation {
   const empById = new Map(employees.map(e => [e.employee_id, e]));
   const projById = new Map(projects.map(p => [p.project_id, p]));
-  const projectDomainMap: Record<string, string> = {};
-  projects.forEach(p => { projectDomainMap[p.project_id] = p.domain; });
-
   const predicted: number[] = [];
   const truth: number[] = [];
 
@@ -51,8 +49,9 @@ export function evaluateModel(
     if (h.true_effectiveness === undefined) continue;
     const emp = empById.get(h.employee_id);
     const proj = projById.get(h.project_id);
-    if (!emp || !proj) continue;
-    const ms = computeMatchScore(emp, proj, historical, projectDomainMap, mfAffinity);
+    const mf = heldOut[pairKey(h.employee_id, h.project_id)];
+    if (!emp || !proj || mf === undefined) continue;
+    const ms = computeMatchScore(emp, proj, [], undefined, { [emp.employee_id]: { [proj.domain]: mf } });
     predicted.push(ms.score);
     truth.push(h.true_effectiveness);
   }

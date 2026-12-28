@@ -5,7 +5,7 @@ import type { Employee, Project, MatchScore } from './lib/types';
 import { WEIGHTS } from './lib/scorer';
 import type { AssignmentSource } from './lib/optimizer';
 import type { MFMetrics } from './lib/dataLoader';
-import { G, DOMAIN_COLORS, avatarColor } from './lib/uikit';
+import { G, DOMAIN_COLORS, avatarColor } from './lib/theme';
 
 const SEGMENT_META = {
   exploration: { label: 'Exploration', desc: 'Juniors — rewards novelty & serendipity', color: '#1967d2', bg: '#e8f0fe' },
@@ -338,7 +338,7 @@ export function AnalysisDrawer({ emp, proj, score, allScores, pipeline, mfMetric
                     <span className="font-semibold text-[#202124]">{mfMetrics.rmse_mf}</span>
                     {' '}· beats domain-mean baseline by{' '}
                     <span className="font-semibold text-[#137333]">{mfMetrics.mf_lift_over_domain_mean_pct}%</span>
-                    {' '}· trained on {mfMetrics.n_train} (emp, domain) cells
+                    {' '}· trained on {mfMetrics.n_train.toLocaleString()} reviews
                   </div>
                 </div>
 
