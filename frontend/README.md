@@ -37,7 +37,8 @@ Styling uses Tailwind CSS v4 via the `@tailwindcss/vite` plugin (imported in
   just displayed. Local search is shortlisted to the top candidates per project to stay fast.
 - **Honest evaluation:** the generator now stores `true_effectiveness`, and the app re-scores
   every historical pair to report the correlation between predicted score and ground truth
-  (the "Model validity" card), plus top-decile precision.
+  (the "Model validity" card), plus top-decile precision. Each pair is scored with a model that
+  was not trained on it.
 - Fully client-side React + TypeScript, styled with Tailwind CSS v4.
 
 Data lives in `public/data/`. Re-generate from the repo root with

@@ -52,6 +52,29 @@ function canFillRole(emp: Employee, req: RoleReq): boolean {
   return levelMeets(emp.level, req.min_level) && roleMatches(emp.role_category, req.role);
 }
 
+type Role = RoleReq & { count: number };
+
+/**
+ * The seats of a project's required roles. Everybody takes one seat. If all seats that
+ * suit a newcomer are taken, people already seated move to another seat that suits them
+ * too, so the largest possible number of roles gets filled.
+ */
+function createSeats(roles: Role[]) {
+  const seats = roles.flatMap(req => Array.from({ length: req.count }, () => ({ req, emp: null as Employee | null })));
+  const seat = (emp: Employee, tried = new Set<number>()): boolean => {
+    for (let i = 0; i < seats.length; i++) {
+      if (tried.has(i) || !canFillRole(emp, seats[i].req)) continue;
+      tried.add(i);
+      const holder = seats[i].emp;
+      if (holder && !seat(holder, tried)) continue;
+      seats[i].emp = emp;
+      return true;
+    }
+    return false;
+  };
+  return { seats, seat };
+}
+
 export interface OptimizerDebug {
   available: number;
   candidatesScored: number;
@@ -71,7 +94,6 @@ export function optimizeAssignments(
   pipelineProjects: Project[],
   allEmployees: Employee[],
   scores: MatchScore[],
-  _history: unknown[] = [],
   // Pre-existing team members per project (e.g. an active project's current roster
   // backing a gap-fill seat). They count toward team cohesion so a new hire is
   // chosen partly for chemistry with the people already there, but they occupy no
@@ -281,39 +303,25 @@ export function optimizeAssignments(
 
   // Theoretical ceiling: the best score each project could reach if it got its
   // *dream team*, relaxing the no-double-staffing constraint (so the same star
-  // engineer can be the ideal hire for several projects at once). No feasible
-  // real assignment can beat this, so the gap between it and totalScore is the
-  // cost of talent contention + the cohesion trade-off the optimizer makes.
+  // engineer can be the ideal hire for several projects at once). Taking people from
+  // the best score down, as long as there is a seat for everybody, gives the highest
+  // possible sum. Like a real team, the dream team may fill every required role up to
+  // the maximum size. No feasible assignment can beat this, so the gap between it and
+  // totalScore is the cost of talent contention + the cohesion trade-off.
   function portfolioUpperBound(): number {
     let bound = 0;
     for (const proj of pipelineProjects) {
-      const target = proj.required_team_size_target;
+      const { seats, seat } = createSeats(proj.required_roles || []);
+      const places = Math.min(proj.required_team_size_max, seats.length);
       const ranked = [...available].sort(
         (a, b) => scoreFor(b.employee_id, proj.project_id) - scoreFor(a.employee_id, proj.project_id),
       );
-      const roles = proj.required_roles || [];
-
-      if (roles.length === 0) {
-        for (let i = 0; i < Math.min(target, ranked.length); i++) {
-          bound += prw(proj) * scoreFor(ranked[i].employee_id, proj.project_id);
-        }
-        continue;
-      }
-
-      const slots = new Map<string, number>();
-      for (const r of roles) slots.set(roleKey(r), r.count);
       let count = 0;
       for (const emp of ranked) {
-        if (count >= target) break;
-        for (const req of roles) {
-          const k = roleKey(req);
-          if ((slots.get(k) || 0) > 0 && canFillRole(emp, req)) {
-            slots.set(k, (slots.get(k) || 0) - 1);
-            bound += prw(proj) * scoreFor(emp.employee_id, proj.project_id);
-            count++;
-            break;
-          }
-        }
+        if (count >= places) break;
+        if (!seat(emp)) continue;
+        bound += prw(proj) * scoreFor(emp.employee_id, proj.project_id);
+        count++;
       }
     }
     return Math.round(bound * 10) / 10;
@@ -367,7 +375,6 @@ export function validateAssignments(
   assignments: TeamAssignment[],
   allEmployees: Employee[],
   pipeline: Project[],
-  _scores: MatchScore[]
 ): string[] {
   const violations: string[] = [];
   const assigned = new Set<string>();
@@ -384,24 +391,19 @@ export function validateAssignments(
       violations.push(`${proj.title}: team size ${a.employees.length} above maximum ${proj.required_team_size_max}`);
     }
 
-    const roleSatisfied = new Map<string, number>();
+    // One person fills one role, also when they qualify for several.
+    const { seats, seat } = createSeats(proj.required_roles || []);
     for (const eid of a.employees) {
       if (assigned.has(eid)) violations.push(`Employee ${eid} assigned to more than one project`);
       assigned.add(eid);
       const emp = empMap.get(eid);
-      if (!emp) continue;
-      for (const req of (proj.required_roles || [])) {
-        if (canFillRole(emp, req)) {
-          const k = `${req.role}:${req.min_level}`;
-          roleSatisfied.set(k, (roleSatisfied.get(k) || 0) + 1);
-        }
-      }
+      if (emp) seat(emp);
     }
 
     for (const req of (proj.required_roles || [])) {
-      const k = `${req.role}:${req.min_level}`;
-      if ((roleSatisfied.get(k) || 0) < req.count) {
-        violations.push(`${proj.title}: needs ${req.count}× ${req.role} (min ${req.min_level}), has ${roleSatisfied.get(k) || 0}`);
+      const filled = seats.filter(s => s.req === req && s.emp).length;
+      if (filled < req.count) {
+        violations.push(`${proj.title}: needs ${req.count}× ${req.role} (min ${req.min_level}), has ${filled}`);
       }
     }
   }

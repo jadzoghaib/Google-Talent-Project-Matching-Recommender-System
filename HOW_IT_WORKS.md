@@ -23,8 +23,8 @@ everything onto the course units and is honest about what is and isn't a trained
 
 **Short version:** the recommender is a *hybrid of content-based filtering and a **trained**
 collaborative-filtering model (matrix factorization)*, plus a constrained **optimization**
-layer (operations research, not a recommender concept). The remaining roadmap item is the
-two-mode run (§8).
+layer (operations research, not a recommender concept). Open seats on *active*
+projects are staffed in the same run (gap-fill).
 
 ---
 
@@ -45,8 +45,8 @@ required_skills [{skill, min_proficiency, weight}], tech_requirements, duration_
 target_start_date, status (completed | active | pipeline), current_staffing_count,
 current_staffed_ids`.
 
-**`historical_assignments.csv`** (2,200) — the **rating matrix** (sparse: 2,200 of
-800×300 ≈ 0.9% of cells): `employee_id, project_id, role_on_project, level_at_time,
+**`historical_assignments.csv`** (6,000) — the **rating matrix** (sparse: 6,000 of
+800×300 = 2.5% of cells): `employee_id, project_id, role_on_project, level_at_time,
 pm_review, peer_collaboration_avg, delivery_score, was_successful, true_effectiveness`.
 - The three review columns are **noisy observed ratings** — what the recommender trains on.
 - `true_effectiveness` is the **clean ground truth** — stored *only* so we can evaluate
@@ -54,11 +54,9 @@ pm_review, peer_collaboration_avg, delivery_score, was_successful, true_effectiv
 
 **Model artifacts (produced by `src/models/train_matrix_factorization.py`):**
 `data/mf_employee_domain.csv` (the learned employee×domain affinity matrix the app loads as
-its CF signal) and `data/mf_metrics.json` (held-out RMSE for the baselines vs. MF).
+its CF signal), `data/mf_heldout.csv` (for every past assignment, the prediction of a model that
+was not trained on it) and `data/mf_metrics.json` (held-out RMSE for the baselines vs. MF).
 
-> **Note on `current_staffed_ids`:** the generator currently writes `"[]"` for every
-> project, even when `current_staffing_count > 0`. That's a known data gap — see §8; it
-> blocks the "staff understaffed *active* projects" mode until populated.
 
 ---
 
@@ -90,7 +88,7 @@ its CF signal) and `data/mf_metrics.json` (held-out RMSE for the baselines vs. M
 
 | Event | What fires |
 |---|---|
-| Page load | Load 3 CSVs → `evaluateModel()` (ground-truth correlation) → seed pipeline |
+| Page load | Load the CSVs → `evaluateModel()` (ground-truth correlation) → seed pipeline |
 | **Run Recommender** | Score all pairs → optimize → validate → render → `console.log("[TeamMatch] …")` diagnostics |
 | Talent-pool slider change | `setResults(null)` (clears stale results); next run uses the new pool cap |
 | Add / Remove project | Mutates pipeline, clears results (forces a fresh run) |
@@ -111,7 +109,7 @@ produces five 0–1 signals and blends them with **segment-specific weights**.
    model predicts this employee's affinity for the project's **domain** (1–5), normalised to
    0–1. It falls back to the domain-scoped historical average only if the MF prediction is
    missing. This is the course's Unit-6 model; see §8 for how it's trained.
-3. **Personality fit** — `((O + C + E + A + (6 − N))/5 − 1)/5` (neuroticism inverted).
+3. **Personality fit** — `((O + C + E + A + (6 − N))/5 − 1)/4` (neuroticism inverted).
 4. **Level / role fit** — `1.0` if the employee meets the level *and* role, `0.7` if level
    only, `0.3` if under-qualified.
 5. **Novelty** — `1.0` if the employee's domain differs from the project (exploration),
@@ -155,7 +153,8 @@ availability (`available_from ≤ today`, not `current_staffed`), no double-staf
 
 **The thermometer (achieved vs. ceiling).** `portfolioUpperBound()` computes the score each
 project could reach if it got its *dream team* with the no-double-staffing rule relaxed
-(the same star can be counted for several projects). No feasible plan can beat it, so
+(the same star can be counted for several projects), every person in one role and every
+required role filled up to the maximum team size. No feasible plan can beat it, so
 `efficiency = achieved / ceiling`. 100% means there was **no talent contention** (e.g. a
 single project, or a pool large enough that projects never compete). The console logs
 `top-hire contention: N/total projects` so you can see exactly why.
@@ -165,9 +164,12 @@ single project, or a pool large enough that projects never compete). The console
 ## 6. Evaluation
 
 `evaluation.ts` re-scores every historical pair with the live model and compares to the
-stored `true_effectiveness`:
-- **Model validity `r`** — Pearson correlation between predicted score and ground truth.
-- **Top-decile precision** — of the model's top-10% picks, how many were genuinely top-tier.
+stored `true_effectiveness`. The collaborative signal of each pair comes from a model that was
+not trained on that assignment (`mf_heldout.csv`, 5 folds), so this measures new assignments:
+- **Model validity `r`** — Pearson correlation between predicted score and ground truth:
+  0.86, and 0.82 without the learned signal.
+- **Top-decile precision** — of the model's top-10% picks, how many were genuinely top-tier:
+  83%, and 66% without the learned signal.
 - **Coverage** — % of target slots filled, teams fully/partially/un-staffed, average cohesion.
 
 This is the course's *"evaluation beyond accuracy"* idea: we measure not just rating error
@@ -191,48 +193,45 @@ The collaborative-filtering signal is a **trained** model, not a hand-written av
 predict a rating as `μ + bᵤ + bᵢ + pᵤ·qᵢ` and fit `b`, `P`, `Q` by minimising squared
 error with **SGD + L2 regularisation** (Funk/Koren "SVD" — the Netflix-Prize family).
 
-**Why employee × domain (not employee × project).** Employee×project is ~0.9% dense and
+**Why employee × domain (not employee × project).** Employee×project is 2.5% dense and
 every *pipeline* project is a brand-new **cold-start** item MF cannot score — the exact
 limitation in the lecture. Crucially this is **not** a sparsity problem we could fix by
 generating more synthetic rows: a project that hasn't happened has *no ratings by
 definition* (true at Google too), so we factorise the recurring **features** new projects
 share — their **domain** — rather than ephemeral project IDs. Domains are a small recurring
 item set (11), the matrix is dense enough to learn factors, and every project has a domain,
-so predictions generalise to brand-new projects. The rating of `(employee, domain)` is the
-mean of that employee's observed composite reviews on projects in that domain.
+so predictions generalise to brand-new projects. Every past assignment is a rating of
+`(employee, domain)`: its composite review. They are not averaged first, because that would give
+an engineer with ten projects in a domain the same weight as one with a single project.
 
 **The synthetic data is *designed* to make this a fair test.** Because we control the
 dataset, the generator gives each engineer a hidden **aptitude vector** and lets related
 domains **share a profile** (Cloud↔Infra, Search↔Ads↔Maps, …). Performance therefore has
 genuine **low-rank structure** — the realistic premise that engineering aptitudes *transfer*
 across related work — which is exactly what MF is built to recover. Histories are also
-career-length (seniors accrue more, across several domains) so the matrix is ~34% dense.
+career-length (seniors accrue more, across several domains) so the matrix is ~31% dense.
 
-**Guarding against overfitting.** With sparse rows MF overfits easily, so we keep it small
-(`k = 2` factors), regularise firmly (`λ = 0.1`), and use **early stopping** on a validation
-slice.
+**Guarding against overfitting.** With sparse rows MF overfits easily, so we keep it small,
+regularise it, and use **early stopping** on a validation slice. The same slice chooses between
+`k = 2, λ = 0.1` and `k = 4, λ = 0.05`; the second one wins. The test reviews are used only once,
+after that choice.
 
 **Held-out result** (`mf_metrics.json`, surfaced on the Model-validity card):
 
 | Model | Test RMSE |
 |---|---|
-| Global mean (non-personalised, Unit 2) | ~0.600 |
-| Domain mean (per-item baseline) | ~0.589 |
-| **Matrix Factorization** | **~0.574** — ≈ **2.5%** better than domain-mean, **~4%** better than global-mean |
+| Global mean (non-personalised, Unit 2) | 0.671 |
+| Domain mean (per-item baseline) | 0.661 |
+| The engineer's own mean in the domain (what the app falls back to) | 0.532 |
+| **Matrix Factorization** | **0.492** — 25% better than the domain mean, 8% better than the engineer's own mean |
 
-MF beats both non-personalised baselines on held-out data by learning per-engineer
-aptitudes and their transfer across related domains. The lift is honest (review data is
-deliberately noisy), and reporting it against baselines is exactly the evaluation Unit 5
-asks for.
+The error is per review. Reviews are deliberately noisy: even a perfect model would have
+an error of about 0.32. MF beats the baselines by learning per-engineer aptitudes and their transfer across
+related domains, and reporting it against baselines is exactly the evaluation Unit 5 asks for.
 
 **To retrain:** `py src/models/train_matrix_factorization.py` (after regenerating data),
-then copy `mf_employee_domain.csv` + `mf_metrics.json` into `frontend/public/data/`.
-
-### Remaining roadmap — two-mode recommender
-Run not only on **pipeline** projects but also on **active** projects that are *understaffed*
-(`current_staffing_count < target`): staff only the *gap*, treating already-assigned members
-(from a populated `current_staffed_ids`) as fixed so cohesion is computed against the real
-existing team. This needs the `current_staffed_ids` data gap from §2 fixed first.
+then copy `mf_employee_domain.csv`, `mf_heldout.csv` and `mf_metrics.json` into
+`frontend/public/data/`.
 
 ---
 

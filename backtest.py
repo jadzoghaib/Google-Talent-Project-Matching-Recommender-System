@@ -51,7 +51,7 @@ LOCAL_SEARCH_PASSES   = 8
 LOCAL_SEARCH_CANDS    = 50
 
 # Priority weight (mirrors priorityWeight() in optimizer.ts)
-PRIO_WEIGHT = {1: 1.30, 2: 1.15, 3: 1.00, 4: 0.90, 5: 0.80}
+PRIO_WEIGHT = {p: 1 + (5 - p) * 0.08 for p in range(1, 6)}
 
 # Ground-truth weights — these ARE the generator's true_effectiveness weights
 # (generate_dataset.py:511). The oracle reconstructs the REAL data-generating

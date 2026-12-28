@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { X, ClipboardCheck } from 'lucide-react';
 import type { Employee, Project } from './lib/types';
-import { DrawerShell, Avatar, levelTone } from './lib/uikit';
+import { DrawerShell, Avatar } from './lib/uikit';
+import { levelTone } from './lib/theme';
 
 export interface ReviewRow {
   employee_id: string;

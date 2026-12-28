@@ -16,7 +16,8 @@ generates the synthetic data and trains the collaborative model.
 - **Content-based** — skill match against the project's required skills (exact-match against
   a shared 20-skill catalog).
 - **Collaborative** — a trained **Matrix Factorization** model over the `employee × domain`
-  matrix (Funk/Koren biased SGD + L2; beats the domain-mean baseline by ~3.4%). The matrix is
+  matrix (Funk/Koren biased SGD + L2, trained on every review; held-out RMSE 0.49, against
+  0.66 for the domain mean and 0.53 for the engineer's own mean in the domain). The matrix is
   **sparse by design**: only the 558 engineers with work history get latent rows. The other
   **242 are a genuine cold-start cohort** whose CF signal correctly falls back to the
   domain-scoped historical average.
@@ -52,7 +53,8 @@ contention.
   provenance, and which optimizer phase placed them.
 - The generator stores a clean `true_effectiveness`; the app re-scores every historical pair
   to report the correlation between predicted scores and ground truth ("Model validity")
-  plus top-decile precision.
+  plus top-decile precision. Each pair is scored with a model that was not trained on it
+  (`mf_heldout.csv`): r = 0.86, and 0.82 without the learned signal.
 
 ## The workspace (4 tabs)
 | Tab | What it does |
@@ -67,10 +69,10 @@ contention.
 |------|-------------|
 | `src/data_generation/generate_dataset.py` | Synthetic dataset generator (realistic names, domain-coherent skills, PM roles, active rosters, stored ground truth, a deliberate cold-start cohort) |
 | `src/models/train_matrix_factorization.py` | Trains the MF model (employee×domain, biased SGD+L2); exports sparse affinities + RMSE metrics |
-| `data/` · `frontend/public/data/` | Generated CSVs + `mf_employee_domain.csv`, `mf_metrics.json` |
-| `frontend/src/lib/` | `scorer.ts`, `optimizer.ts`, `roles.ts`, `evaluation.ts`, `analytics.ts`, `dataLoader.ts`, `catalog.ts`, `uikit.tsx`, `types.ts` |
+| `data/` · `frontend/public/data/` | Generated CSVs + `mf_employee_domain.csv`, `mf_heldout.csv`, `mf_metrics.json` |
+| `frontend/src/lib/` | `scorer.ts`, `optimizer.ts`, `roles.ts`, `evaluation.ts`, `analytics.ts`, `dataLoader.ts`, `catalog.ts`, `uikit.tsx`, `theme.ts`, `types.ts` |
 | `frontend/src/` | `App.tsx`, `ProjectsTab.tsx`, `PeopleTab.tsx`, `OnboardingPage.tsx`, `AnalysisDrawer.tsx`, `ReviewDrawer.tsx` |
-| `frontend/scripts/` | Headless integration tests (`test-gapfill.mts`, `test-review-loop.mts`) |
+| `frontend/scripts/` | Headless tests (`test-gapfill.mts`, `test-review-loop.mts`, `test-optimizer.mts`) |
 | `docs/`, `TEAMMATCH_FULL_SPEC.md`, `HOW_IT_WORKS.md` | Design docs |
 
 ## Quick start
@@ -91,9 +93,8 @@ npm run dev            # http://localhost:5180 (falls back to 5181 if busy)
 Verify the build and recommender logic without a browser:
 ```bash
 cd frontend
-npx tsc -b --noEmit && npx vite build
-npx tsx scripts/test-gapfill.mts        # gap-fill seats staffed from the free pool
-npx tsx scripts/test-review-loop.mts    # peer reviews move a cold-start hire's score
+npm run build && npm run lint
+npm test        # gap-fill, peer reviews, staffing ceiling, validation, evaluation
 ```
 
 ## Tech stack

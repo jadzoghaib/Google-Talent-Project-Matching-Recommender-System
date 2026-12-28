@@ -87,8 +87,8 @@ const anchors = (activeProject.current_staffed_ids ?? [])
   .filter((e): e is Employee => Boolean(e));
 const seatAnchors = { [seatProj.project_id]: anchors };
 
-const { assignments } = optimizeAssignments(toStaff, freePool, scores, historical, seatAnchors);
-const { assignments: noAnchorRun } = optimizeAssignments(toStaff, freePool, scores, historical);
+const { assignments } = optimizeAssignments(toStaff, freePool, scores, seatAnchors);
+const { assignments: noAnchorRun } = optimizeAssignments(toStaff, freePool, scores);
 
 const seatAssign = assignments.find(a => a.project_id === seatProj.project_id)!;
 const pipeAssign = assignments.find(a => a.project_id === pipelineProj.project_id)!;

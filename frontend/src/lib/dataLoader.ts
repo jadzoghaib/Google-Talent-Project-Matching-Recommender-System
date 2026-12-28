@@ -1,26 +1,28 @@
 import Papa from 'papaparse';
 import type { Employee, Project, Assignment } from './types';
+import { pairKey } from './evaluation';
 
 const DATA_BASE = '/data/';
 
-async function loadCSV<T>(filename: string): Promise<T[]> {
+type Row = Record<string, string>;
+
+async function loadCSV(filename: string): Promise<Row[]> {
   const res = await fetch(`${DATA_BASE}${filename}`);
-  const text = await res.text();
-  const { data } = Papa.parse(text, { header: true, skipEmptyLines: true });
-  return data as T[];
+  if (!res.ok) throw new Error(`${filename}: the server answered ${res.status}`);
+  return Papa.parse<Row>(await res.text(), { header: true, skipEmptyLines: true }).data;
 }
 
 function parseJSONField<T>(value: string | undefined): T {
-  if (!value) return [] as any;
+  if (!value) return [] as T;
   try {
     return JSON.parse(value.replace(/""/g, '"'));
   } catch {
-    return [] as any;
+    return [] as T;
   }
 }
 
 export async function loadEmployees(): Promise<Employee[]> {
-  const raw = await loadCSV<any>('employees.csv');
+  const raw = await loadCSV('employees.csv');
   return raw.map((r) => ({
     employee_id: r.employee_id,
     name: r.name,
@@ -49,7 +51,7 @@ export async function loadEmployees(): Promise<Employee[]> {
 }
 
 export async function loadProjects(): Promise<Project[]> {
-  const raw = await loadCSV<any>('projects.csv');
+  const raw = await loadCSV('projects.csv');
   return raw.map((r) => ({
     project_id: r.project_id,
     title: r.title,
@@ -80,6 +82,7 @@ export interface MFMetrics {
   n_test: number;
   rmse_global_mean: number;
   rmse_domain_mean: number;
+  rmse_own_domain_mean: number;
   rmse_mf: number;
   mf_lift_over_domain_mean_pct: number;
 }
@@ -87,7 +90,7 @@ export interface MFMetrics {
 /** Learned employee×domain affinity matrix from the Matrix Factorization model. */
 export async function loadMFAffinity(): Promise<Record<string, Record<string, number>>> {
   try {
-    const raw = await loadCSV<Record<string, string>>('mf_employee_domain.csv');
+    const raw = await loadCSV('mf_employee_domain.csv');
     const map: Record<string, Record<string, number>> = {};
     for (const row of raw) {
       const id = row.employee_id;
@@ -106,6 +109,16 @@ export async function loadMFAffinity(): Promise<Record<string, Record<string, nu
   }
 }
 
+/** For every past assignment: the prediction of a model that was not trained on it. */
+export async function loadHeldOut(): Promise<Record<string, number>> {
+  try {
+    const rows = await loadCSV('mf_heldout.csv');
+    return Object.fromEntries(rows.map(r => [pairKey(r.employee_id, r.project_id), parseFloat(r.mf_prediction)]));
+  } catch {
+    return {};
+  }
+}
+
 export async function loadMFMetrics(): Promise<MFMetrics | null> {
   try {
     const res = await fetch(`${DATA_BASE}mf_metrics.json`);
@@ -117,7 +130,7 @@ export async function loadMFMetrics(): Promise<MFMetrics | null> {
 }
 
 export async function loadHistorical(): Promise<Assignment[]> {
-  const raw = await loadCSV<any>('historical_assignments.csv');
+  const raw = await loadCSV('historical_assignments.csv');
   return raw.map((r) => ({
     employee_id: r.employee_id,
     project_id: r.project_id,
